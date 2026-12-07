@@ -111,31 +111,48 @@ Claude Code에서 에이전트 팀 사용하는 방법. use context7
                               데이터를 구조화해서 전달
 ```
 
-### 두 가지 서버 유형
+### 세 가지 서버 구성 비교
 
-| 구분 | 데스크톱 MCP | 원격 MCP |
-| --- | --- | --- |
-| **주소** | `http://127.0.0.1:3845/mcp` | `https://mcp.figma.com/mcp` |
-| **요금제** | Dev/Full 시트 (유료) | 모든 요금제 |
-| **호출 제한** | 분당 제한 (REST API Tier 1) | 스타터: 월 6회 |
-| **선택 기반** | O (프레임 직접 선택) | X |
-| **링크 기반** | O | O |
-| **인증** | 로컬 자동 | OAuth / Personal Access Token |
+공식 **데스크톱 MCP**와 **원격 MCP**는 주소만 다를 뿐 **동일한 호출 한도**를 공유해요. 한도는 호출자의 개인 플랜이 아니라 **대상 Figma 파일을 소유한 팀/조직의 플랜과 내 좌석** 기준으로 적용돼요.
 
-### 설치 방법 (데스크톱)
+| 구분 | 공식 데스크톱 MCP | 공식 원격 MCP | `figma-console-mcp` (로컬 브리지) |
+| --- | --- | --- | --- |
+| **주소 / 방식** | `http://127.0.0.1:3845/mcp` | `https://mcp.figma.com/mcp` | 로컬 WebSocket (`9223–9232`, Desktop Bridge 플러그인) |
+| **필요 좌석** | 모든 좌석 (실행 제약은 플랜별) | 모든 좌석 | **Design/Full·Dev 좌석** (View-only는 로컬 개발 플러그인 불가) |
+| **호출 제한** | Starter·View/Collab: 월 20회<br>Pro·Org Full/Dev: 일 200회(분당 10~15회)<br>Enterprise: 일 600회(분당 20회) | 데스크톱 MCP와 동일 (읽기 도구만 차감) | **호출 한도 없음** (클라우드 API/MCP 쿼터 우회, REST 보조 기능만 토큰 필요) |
+| **선택 기반** | O (프레임 직접 선택) | X | O (선택 · 페이지 · 전체 변수) |
+| **링크 기반** | O | O | O (`figma_navigate`) |
+| **강점** | Design-to-Code, Code Connect | 데스크톱 앱 없이 링크 조회 | 대량 변수·토큰 감사, `SVG_STRING` 일괄 추출, 캔버스 쓰기 |
+
+> **실무 권장**: Design-to-Code에는 **공식 MCP**를, 대량 디자인 변수·토큰 대조와 아이콘 일괄 추출에는 **무제한 로컬 브리지(`figma-console-mcp`)** 를 함께 쓰는 하이브리드 구성이 가장 안정적이에요.
+
+### 설치 방법 (공식 데스크톱)
 
 1. Figma 데스크톱 앱 최신 버전 설치
-2. Design 파일 열기
-3. Dev Mode 전환 (`Shift+D`)
-4. 검사 패널 → MCP 서버 섹션 → **"데스크톱 MCP 서버 활성화"** 클릭
+2. Figma 파일 열기
+3. Dev Mode 전환 (`Shift+D`) 또는 검사 패널 → MCP 서버 섹션에서 데스크톱 MCP 활성화
 
-### Claude Code에 연동
+### 무제한 로컬 브리지 (`figma-console-mcp`) 연동
+
+오픈소스 `southleft/figma-console-mcp`는 Figma Desktop 내부 개발 플러그인(Desktop Bridge)과 로컬 WebSocket으로 직접 통신해서 대량 조회에도 한도에 막히지 않아요. (`--remote-debugging-port` CDP 방식 도구는 Figma 126.1.2부터 지원이 제거돼 사용할 수 없어요.)
+
+```bash
+# 1) Claude Code 사용자 범위에 등록 (REST 보조 도구를 쓰지 않을 때는 토큰 생략 가능)
+claude mcp add figma-console -s user -e FIGMA_ACCESS_TOKEN=<YOUR_FIGMA_ACCESS_TOKEN> -e ENABLE_MCP_APPS=true -- npx -y figma-console-mcp@latest
+
+# 2) 로컬 플러그인 manifest 경로 생성/확인
+npx -y figma-console-mcp@latest --print-path
+```
+
+생성된 `~/.figma-console-mcp/plugin/manifest.json`을 Figma Desktop 메뉴 **Plugins → Development → Import plugin from manifest...** 로 1회 등록한 뒤 파일에서 실행하면 바로 연결돼요. (도구가 ~138개로 많으므로 `FIGMA_TOOLSETS`를 기본값으로 두어 `core`만 켜고 필요할 때만 툴셋을 활성화하는 편이 토큰 효율에 유리해요.)
+
+### Claude Code에 공식 MCP 연동
 
 ```json
-// 데스크톱 MCP (추천)
+// 공식 데스크톱 MCP (로컬 폴백 / 선택 기반)
 {
   "mcpServers": {
-    "figma": {
+    "figma-desktop": {
       "url": "http://127.0.0.1:3845/mcp"
     }
   }
@@ -143,7 +160,7 @@ Claude Code에서 에이전트 팀 사용하는 방법. use context7
 ```
 
 ```json
-// 원격 MCP (데스크톱 앱 없이 사용 시)
+// 공식 원격 MCP (데스크톱 앱 없이 사용 시)
 {
   "mcpServers": {
     "figma": {
@@ -185,10 +202,10 @@ Figma 컴포넌트와 **실제 코드베이스 컴포넌트를 매핑**하는 �
 
 ### 활용 팁
 
-- **선택 기반** (데스크톱): Figma에서 프레임 선택 → Claude에 요청이 가장 빠릅니다
-- **링크 기반**: node-id 포함된 URL을 Claude에 전달
-- 디자인 시스템의 변수(색상, 간격 등)도 자동으로 추출됩니다
-- Code Connect 설정 시 디자인 시스템 일관성이 크게 향상됩니다
+- **한도 절약 배치 조회**: 공식 MCP에서는 개별 아이콘/배리언트를 하나씩 조회하지 말고 `get_metadata` 1회 후 **부모 컴포넌트 셋 노드**로 `get_design_context`를 묶어 호출하세요.
+- **로컬 애셋 직접 다운로드**: 데스크톱 MCP가 돌려주는 `http://127.0.0.1:3845/assets/*.svg` 주소는 `curl`이나 스크립트로 직접 받으면 호출 한도를 추가로 쓰지 않아요.
+- **원격 전환 안내 무시**: 공식 데스크톱 MCP 응답에 원격 서버를 권장하는 문구가 나와도, 한도/로컬 애셋 수집 흐름이라면 그대로 로컬 응답을 쓰시면 돼요.
+- **Storybook MCP 연계**: `@storybook/addon-mcp`가 켜진 저장소라면 Storybook 실행 중 `http://localhost:6006/mcp`도 함께 연결해 코드 측 props·스토리와 바로 대조할 수 있어요.
 
 ---
 
@@ -458,6 +475,8 @@ MCP 생태계를 이해했다면 [11. 스킬과 플러그인 생태계](./11-ski
 
 - [Context7 공식 사이트](https://context7.com)
 - [Figma MCP 서버 가이드](https://help.figma.com/hc/ko/articles/32132100833559)
+- [Figma MCP 호출 한도 공식 문서](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/)
+- [figma-console-mcp (로컬 WebSocket 브리지)](https://github.com/southleft/figma-console-mcp)
 - [Google Stitch](https://stitch.withgoogle.com)
 - [Agent Skills Directory](https://skills.sh)
 - [MCP Atlassian GitHub](https://github.com/sooperset/mcp-atlassian)
